@@ -60,6 +60,7 @@ Re-export the objects from Ragnerock, or update the manifests by hand with the t
 | `Tool` | project | A tool tasks and notebooks can call; `taskEnabled` controls whether tasks may use it. |
 | `Task` | project | An LLM task (`generationPrompt`) or a code task (`taskKind: code` + `codeSource`). |
 | `Agent` | project | A DAG of task nodes (`nodes[].task`), with conditions, retries, decorators, `inputs`, and `outputs`. |
+| `Query` | project | A saved SQL query (`sql`) and the typed `:name` `parameters` it takes, which an agent's `db_query` input can run. |
 | `Endpoint` | project | A deployed agent (`sourceAgent`) served over HTTP. |
 | `IngestConfig` | project | A recurring ingest source (e.g. an S3 sync). |
 

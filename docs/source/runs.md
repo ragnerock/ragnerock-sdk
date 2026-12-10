@@ -57,4 +57,4 @@ run.cancel()     # stop a pending / in-progress run
 run.retry()      # re-run a failed run
 ```
 
-Both require a bound session. To run a succeeded run again as a new run, leaving the original and its results alone, use the low-level `engine.client.runs.rerun(run.id)`; see [Platform APIs](platform.md#runs-and-output-deliveries).
+Both require a bound session. To run a succeeded run again as a new run, leaving the original and its results alone, use the low-level `engine.client.runs.rerun(run.id)`. To run only the end of a run again, reusing the results before one node, use `engine.client.runs.rerun_from_node(run.id, node_id)`. See [Platform APIs](platform.md#runs-and-output-deliveries).

@@ -134,6 +134,15 @@
    :show-inheritance:
 ```
 
+## Reviews
+
+```{eval-rst}
+.. automodule:: ragnerock.client.reviews
+   :members:
+   :private-members: _ReviewsSection
+   :show-inheritance:
+```
+
 ## Queries
 
 ```{eval-rst}
