@@ -82,6 +82,84 @@ class TestListAndGet:
 
         assert result.runs[0].document_name == "report.pdf"
 
+    def test_list_finds_runs_by_key_and_agent(
+        self, client: RagnerockClient, httpx_mock: Any
+    ) -> None:
+        agent_2 = uuid.UUID("00000000-0000-4000-8000-000000000704")
+        httpx_mock.add_response(
+            method="GET",
+            json={
+                "runs": [
+                    _run(
+                        display_name="Flash on 0000320193-26-000101",
+                        provenance_id=str(PROVENANCE_ID),
+                        run_batch_id=None,
+                    )
+                ],
+                "total": 1,
+                "skip": 0,
+                "limit": 200,
+                "batches": [],
+            },
+        )
+
+        # The project id may be positional, as the guides write it.
+        result = client.runs.list(
+            uuid.UUID(PROJECT_ID),
+            client_key="0000320193-26-000101:v1",
+            group_id=GROUP_ID,
+            agent_ids=[AGENT_ID, agent_2],
+            limit=200,
+        )
+
+        assert last_params(httpx_mock) == {
+            "project_id": PROJECT_ID,
+            "client_key": "0000320193-26-000101:v1",
+            "group_id": str(GROUP_ID),
+            "agent_ids": f"{AGENT_ID},{agent_2}",
+            "skip": "0",
+            "limit": "200",
+        }
+        [run] = result.runs
+        assert run.display_name == "Flash on 0000320193-26-000101"
+        assert run.provenance_id == PROVENANCE_ID
+        assert run.run_batch_id is None
+        assert result.batches == []
+
+    def test_list_parses_folder_runs(
+        self, client: RagnerockClient, httpx_mock: Any
+    ) -> None:
+        batch_id = uuid.UUID("00000000-0000-4000-8000-000000000c01")
+        httpx_mock.add_response(
+            method="GET",
+            json={
+                "runs": [],
+                "total": 1,
+                "skip": 0,
+                "limit": 50,
+                "batches": [
+                    {
+                        "id": str(batch_id),
+                        "project_id": PROJECT_ID,
+                        "agent_id": str(AGENT_ID),
+                        "agent_name": "Flash",
+                        "folder_id": None,
+                        "folder_name": None,
+                        "created_at": "2026-04-16T12:00:00Z",
+                        "run_count": 3,
+                        "statuses": {"succeeded": 3},
+                    }
+                ],
+            },
+        )
+
+        result = client.runs.list(project_id=uuid.UUID(PROJECT_ID))
+
+        [batch] = result.batches
+        assert batch.id == batch_id
+        assert batch.run_count == 3
+        assert batch.created_at == datetime(2026, 4, 16, 12, tzinfo=UTC)
+
     def test_get_parses_commonly_read_fields(
         self, client: RagnerockClient, httpx_mock: Any
     ) -> None:
@@ -115,7 +193,6 @@ class TestCreate:
         assert last_json(httpx_mock) == {
             "document_ids": [str(DOC_ID)],
             "agent_ids": [str(AGENT_ID)],
-            "force_refresh": False,
             "capture_execution_log": False,
         }
         assert result.run_ids == [RUN_ID]
@@ -150,7 +227,6 @@ class TestCreate:
                 {"inputs": {"report": DOC_ID, "params": {"k": 1}}, "client_key": "a"}
             ],
             group_id=GROUP_ID,
-            force_refresh_node_ids=[NODE_ID],
             capture_execution_log=True,
         )
 
@@ -164,8 +240,6 @@ class TestCreate:
                 }
             ],
             "group_id": str(GROUP_ID),
-            "force_refresh": False,
-            "force_refresh_node_ids": [str(NODE_ID)],
             "capture_execution_log": True,
         }
         # Explicit mode only: the fan-out fields stay unset.
@@ -541,3 +615,84 @@ def test_list_drops_unset_status_filter(
 
     assert last_request(httpx_mock).method == "GET"
     assert "status_filter" not in last_params(httpx_mock)
+
+
+class TestRerunFromNode:
+    def test_posts_the_node_and_parses_the_new_run(
+        self, client: RagnerockClient, httpx_mock: Any
+    ) -> None:
+        new_run = uuid.UUID("00000000-0000-4000-8000-000000000803")
+        httpx_mock.add_response(
+            method="POST",
+            url=url(f"/api/runs/{RUN_ID}/rerun-from-node"),
+            json={"run_ids": [str(new_run)], "provenance_ids": [str(PROVENANCE_ID)]},
+        )
+
+        result = client.runs.rerun_from_node(RUN_ID, NODE_ID)
+
+        assert last_json(httpx_mock) == {
+            "from_node_id": str(NODE_ID),
+            "overwrite_edits": False,
+        }
+        assert result.run_ids == [new_run]
+        assert result.provenance_ids == [PROVENANCE_ID]
+
+    def test_overwrite_edits_is_sent(
+        self, client: RagnerockClient, httpx_mock: Any
+    ) -> None:
+        httpx_mock.add_response(
+            method="POST",
+            url=url(f"/api/runs/{RUN_ID}/rerun-from-node"),
+            json={"run_ids": [str(RUN_ID)]},
+        )
+
+        client.runs.rerun_from_node(RUN_ID, NODE_ID, overwrite_edits=True)
+
+        assert last_json(httpx_mock)["overwrite_edits"] is True
+
+    def test_a_refused_rerun_raises(
+        self, client: RagnerockClient, httpx_mock: Any
+    ) -> None:
+        httpx_mock.add_response(
+            method="POST",
+            url=url(f"/api/runs/{RUN_ID}/rerun-from-node"),
+            status_code=409,
+            json={"detail": "Only a finished run can be rerun from a node"},
+        )
+
+        with pytest.raises(RagnerockError) as exc_info:
+            client.runs.rerun_from_node(RUN_ID, NODE_ID)
+
+        assert exc_info.value.status_code == 409
+
+
+class TestForceRefreshIsDeprecated:
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"force_refresh": True}, {"force_refresh_node_ids": [NODE_ID]}],
+    )
+    def test_asking_for_a_refresh_raises_before_sending(
+        self, client: RagnerockClient, httpx_mock: Any, kwargs: dict[str, Any]
+    ) -> None:
+        with pytest.raises(ValueError, match="rerun_from_node"):
+            client.runs.create(document_ids=[DOC_ID], agent_ids=[AGENT_ID], **kwargs)
+
+        assert httpx_mock.get_requests() == []
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"force_refresh": False}, {"force_refresh_node_ids": []}],
+    )
+    def test_a_falsy_value_warns_and_is_not_sent(
+        self, client: RagnerockClient, httpx_mock: Any, kwargs: dict[str, Any]
+    ) -> None:
+        httpx_mock.add_response(
+            method="POST", url=url("/api/runs/"), json={"run_ids": [str(RUN_ID)]}
+        )
+
+        with pytest.warns(DeprecationWarning, match="4.0"):
+            client.runs.create(document_ids=[DOC_ID], agent_ids=[AGENT_ID], **kwargs)
+
+        body = last_json(httpx_mock)
+        assert "force_refresh" not in body
+        assert "force_refresh_node_ids" not in body

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import uuid
+import warnings
 from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from ragnerock.client._base import _ApiModel, _body, _Section
+from ragnerock.client._base import _ApiModel, _body, _csv, _Section
 from ragnerock.timestamps import UtcDatetime
 
 if TYPE_CHECKING:
@@ -31,12 +32,21 @@ class RunResponse(_ApiModel):
         provenance (dict[str, Any] | None): What the run pinned: its input
             versions and derived status. ``None`` for runs from before
             provenances were recorded.
+        display_name (str | None): What the run is called in the runs list,
+            e.g. ``"Sentiment analysis on fomc.pdf"``. Listings only.
+        provenance_id (UUID | None): The run's provenance; ``None`` for a
+            processing run. Listings only.
+        run_batch_id (UUID | None): The folder run this run belongs to, if
+            any. Listings only.
     """
 
     id: UUID
     status: int
     document_id: UUID | None = None
     document_name: str | None = None
+    display_name: str | None = None
+    provenance_id: UUID | None = None
+    run_batch_id: UUID | None = None
     status_message: str | None = None
     kind: int | None = None
     phase: str | None = None
@@ -53,13 +63,41 @@ class RunResponse(_ApiModel):
     archived_at: UtcDatetime = None
 
 
+class RunBatchListItem(_ApiModel):
+    """A folder run: several runs of one agent started together.
+
+    Attributes:
+        agent_id (UUID | None): The agent its runs run.
+        folder_id (UUID | None): The folder it was started on; ``None`` for
+            the project's top level, and for runs on chosen documents.
+        run_count (int): How many runs it holds.
+        statuses (dict[str, int]): Its runs by status.
+    """
+
+    id: UUID
+    agent_id: UUID | None = None
+    agent_name: str | None = None
+    folder_id: UUID | None = None
+    folder_name: str | None = None
+    run_count: int = 0
+    statuses: dict[str, int] = {}
+    created_at: UtcDatetime = None
+    started_at: UtcDatetime = None
+    ended_at: UtcDatetime = None
+
+
 class RunListResponse(_ApiModel):
-    """Paginated list response for runs."""
+    """Paginated list response for runs.
+
+    ``batches`` holds folder runs when the server lists them as one row
+    each; the SDK's listing leaves that off, so it is normally empty.
+    """
 
     runs: list[RunResponse]
     total: int
     skip: int
     limit: int
+    batches: list[RunBatchListItem] = []
 
 
 class RunActionResponse(_ApiModel):
@@ -78,6 +116,7 @@ class CreateManualRunsResponse(_ApiModel):
 
     run_ids: list[UUID]
     provenance_ids: list[UUID] = []
+    run_batch_id: UUID | None = None
 
 
 class OutputDeliveryInfo(_ApiModel):
@@ -204,27 +243,72 @@ def _document_name_index(
     return name_to_id
 
 
+def _refuse_force_refresh(
+    force_refresh: bool | None, force_refresh_node_ids: list[UUID] | None
+) -> None:
+    """Refuse or warn about the deprecated ``force_refresh`` arguments.
+
+    A new run never reuses earlier results, so the arguments never did
+    anything, and the server refuses a truthy value. A falsy value still works
+    but warns; neither is sent.
+
+    Args:
+        force_refresh (bool | None): The caller's ``force_refresh``.
+        force_refresh_node_ids (list[UUID] | None): The caller's
+            ``force_refresh_node_ids``.
+
+    Raises:
+        ValueError: If either asks for a refresh.
+    """
+    if force_refresh or force_refresh_node_ids:
+        raise ValueError(
+            "force_refresh and force_refresh_node_ids are no longer supported: "
+            "a new run never reuses earlier results. To recompute part of a "
+            "run, use runs.rerun_from_node(run_id, from_node_id)."
+        )
+    if force_refresh is not None or force_refresh_node_ids is not None:
+        warnings.warn(
+            "force_refresh and force_refresh_node_ids do nothing and will be "
+            "removed in ragnerock 4.0; stop passing them.",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+
+
 class _RunsSection(_Section):
     """Run creation, inspection, and lifecycle endpoints."""
 
     def list(
         self,
-        *,
         project_id: UUID,
+        *,
         status_filter: str | None = None,
+        client_key: str | None = None,
+        group_id: UUID | None = None,
+        agent_ids: list[UUID] | None = None,
         skip: int = 0,
         limit: int = 50,
     ) -> RunListResponse:
-        """List runs in a project, optionally filtered by status.
+        """List runs in a project, optionally filtered.
 
-        Calls ``GET /api/runs/``.
+        Calls ``GET /api/runs/``. Newest first. To find the run a request
+        created, or the run an ``agent_run`` output started, pass its
+        ``client_key`` (and ``group_id``, when the request named one). A key
+        is unique within its group, so a key alone can match runs from
+        several groups.
 
         Args:
             project_id (UUID): Project to list.
             status_filter (str | None): Comma-separated string of integer
                 :class:`RunStatus` values, or ``None`` to list every status.
+            client_key (str | None): Only the runs created with this key (at
+                most 128 characters).
+            group_id (UUID | None): Only the runs created under this batch
+                key.
+            agent_ids (list[UUID] | None): Only the runs of these agents.
             skip (int): Offset into the result set.
-            limit (int): Maximum number of results per page.
+            limit (int): Maximum number of results per page; the server
+                accepts at most 200.
 
         Returns:
             RunListResponse: A page of runs.
@@ -235,6 +319,9 @@ class _RunsSection(_Section):
             params={
                 "project_id": str(project_id),
                 "status_filter": status_filter,
+                "client_key": client_key,
+                "group_id": str(group_id) if group_id is not None else None,
+                "agent_ids": _csv(agent_ids),
                 "skip": skip,
                 "limit": limit,
             },
@@ -268,7 +355,7 @@ class _RunsSection(_Section):
         agent_id: UUID | None = None,
         runs: list[dict[str, Any]] | None = None,
         group_id: UUID | None = None,
-        force_refresh: bool = False,
+        force_refresh: bool | None = None,
         force_refresh_node_ids: list[UUID] | None = None,
     ) -> CreateManualRunsResponse:
         """Create manual runs, each with its own provenance.
@@ -304,27 +391,30 @@ class _RunsSection(_Section):
             group_id (UUID | None): A batch key tying several requests
                 together, e.g. the chunks of one manifest; see
                 :meth:`create_from_manifest`. Not a document folder.
-            force_refresh (bool): Recompute every node instead of reusing
-                earlier results.
-            force_refresh_node_ids (list[UUID] | None): Recompute only these
-                agent nodes.
+            force_refresh (bool | None): Deprecated, and will be removed in
+                4.0. A new run never reuses earlier results, so this did
+                nothing; the server now refuses ``True``. To recompute part of
+                a run, use :meth:`rerun_from_node`.
+            force_refresh_node_ids (list[UUID] | None): Deprecated, as
+                ``force_refresh``.
 
         Returns:
             CreateManualRunsResponse: The created run and provenance ids,
             ordered to match the request.
 
         Raises:
+            ValueError: If ``force_refresh`` is ``True`` or
+                ``force_refresh_node_ids`` is non-empty.
             RagnerockError: If the server rejects the request, e.g. because
                 the modes are mixed or a binding is invalid.
         """
+        _refuse_force_refresh(force_refresh, force_refresh_node_ids)
         body = _body(
             document_ids=document_ids,
             agent_ids=agent_ids,
             agent_id=agent_id,
             runs=runs,
             group_id=group_id,
-            force_refresh=force_refresh,
-            force_refresh_node_ids=force_refresh_node_ids,
             capture_execution_log=capture_execution_log,
             recreate_memory_document_ids=recreate_memory_document_ids,
         )
@@ -498,6 +588,42 @@ class _RunsSection(_Section):
             CreateManualRunsResponse: The new run's id and its provenance's.
         """
         response = self._parent._request("POST", f"/api/runs/{run_id}/rerun")
+        return CreateManualRunsResponse.model_validate(response.json())
+
+    def rerun_from_node(
+        self,
+        run_id: UUID,
+        from_node_id: UUID,
+        *,
+        overwrite_edits: bool = False,
+    ) -> CreateManualRunsResponse:
+        """Re-run a finished run from one node onward, as a new run.
+
+        Calls ``POST /api/runs/{run_id}/rerun-from-node``. The new run reuses
+        the results of the nodes before ``from_node_id`` and runs that node
+        and everything after it, delivering their outputs again. Unlike
+        :meth:`rerun`, which runs every node.
+
+        Args:
+            run_id (UUID): A succeeded or failed run of a single agent.
+            from_node_id (UUID): The agent node to run again from.
+            overwrite_edits (bool): Replace results a person edited in review.
+                By default they are kept.
+
+        Returns:
+            CreateManualRunsResponse: The new run's id and its provenance's.
+
+        Raises:
+            NotFoundError: If the run doesn't exist, or the node isn't one of
+                its agent's.
+            RagnerockError: With status 409 if the run hasn't finished, runs
+                several agents, or took its inputs from an ingest source.
+        """
+        response = self._parent._request(
+            "POST",
+            f"/api/runs/{run_id}/rerun-from-node",
+            json_body=_body(from_node_id=from_node_id, overwrite_edits=overwrite_edits),
+        )
         return CreateManualRunsResponse.model_validate(response.json())
 
     def output_deliveries(self, run_id: UUID) -> RunOutputDeliveriesResponse:
