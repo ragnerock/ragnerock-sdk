@@ -125,3 +125,29 @@ def test_delete(httpx_mock: Any, client: RagnerockClient) -> None:
 
     assert client.tasks.delete(TASK_ID) is None
     assert last_request(httpx_mock).method == "DELETE"
+
+
+def test_statistics(httpx_mock: Any, client: RagnerockClient) -> None:
+    httpx_mock.add_response(
+        method="GET",
+        url=url(f"/api/tasks/{TASK_ID}/statistics"),
+        json={
+            "task_id": str(TASK_ID),
+            "results": {
+                "not_sent": 40,
+                "pending": 3,
+                "accepted": 5,
+                "edited": 1,
+                "rejected": 1,
+                "waived": 0,
+                "reviewed": 7,
+                "total": 50,
+            },
+        },
+    )
+
+    statistics = client.tasks.statistics(TASK_ID)
+
+    assert statistics.task_id == TASK_ID
+    assert statistics.results.reviewed == 7
+    assert statistics.results.total == 50

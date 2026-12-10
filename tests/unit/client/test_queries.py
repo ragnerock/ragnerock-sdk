@@ -8,7 +8,11 @@ from typing import Any
 
 import pytest
 
-from ragnerock.client import RagnerockClient
+from ragnerock.client import (
+    QueryParameterType,
+    RagnerockClient,
+    SavedQueryParameter,
+)
 from ragnerock.errors import NotFoundError, QueryError
 from tests.unit.client.conftest import (
     PROJECT_ID,
@@ -186,6 +190,43 @@ class TestSavedQueries:
         )
 
         assert last_json(httpx_mock)["description"] == "d"
+
+    def test_parameters_are_sent_and_read(
+        self, client: RagnerockClient, httpx_mock: Any
+    ) -> None:
+        parameter = {"name": "ticker", "type": "string", "description": "Symbol"}
+        httpx_mock.add_response(
+            method="POST",
+            url=url(f"/api/query/projects/{PROJECT_ID}/saved-queries"),
+            json=_saved(parameters=[parameter]),
+        )
+
+        result = client.queries.create(
+            uuid.UUID(PROJECT_ID),
+            name="by_ticker",
+            query_sql="SELECT * FROM facts WHERE ticker = :ticker",
+            parameters=[
+                SavedQueryParameter(
+                    name="ticker", type=QueryParameterType.STRING, description="Symbol"
+                )
+            ],
+        )
+
+        assert last_json(httpx_mock)["parameters"] == [parameter]
+        assert result.parameters[0].type is QueryParameterType.STRING
+
+    def test_update_can_clear_parameters(
+        self, client: RagnerockClient, httpx_mock: Any
+    ) -> None:
+        httpx_mock.add_response(
+            method="PUT",
+            url=url(f"/api/query/saved-queries/{QUERY_ID}"),
+            json=_saved(),
+        )
+
+        client.queries.update(QUERY_ID, parameters=[])
+
+        assert last_json(httpx_mock) == {"parameters": []}
 
     def test_list(self, client: RagnerockClient, httpx_mock: Any) -> None:
         httpx_mock.add_response(

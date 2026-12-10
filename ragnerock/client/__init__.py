@@ -40,8 +40,10 @@ from ragnerock.client.agents import (
     DraftSharedTasks,
     InputTestFetchResponse,
     KeepAgentDraftResponse,
+    RunPriority,
     SchedulePreviewResponse,
     ScheduleStateInfo,
+    db_query_input,
     tool_call_input,
     web_fetch_input,
 )
@@ -187,8 +189,10 @@ from ragnerock.client.projects import (
     ProjectResponse,
 )
 from ragnerock.client.queries import (
+    QueryParameterType,
     QueryResultResponse,
     SavedQueryListResponse,
+    SavedQueryParameter,
     SavedQueryResponse,
 )
 from ragnerock.client.reviews import (
@@ -251,6 +255,8 @@ from ragnerock.client.storage_configs import (
 from ragnerock.client.tasks import (
     TaskListResponse,
     TaskResponse,
+    TaskResultCounts,
+    TaskStatistics,
 )
 from ragnerock.client.tools import (
     McpAuthMode,
@@ -446,6 +452,7 @@ __all__ = [
     "PendingReviewCounts",
     "ProjectListResponse",
     "ProjectResponse",
+    "QueryParameterType",
     "QueryResultResponse",
     "RagnerockClient",
     "ReasoningEffort",
@@ -467,8 +474,10 @@ __all__ = [
     "RunBatchListItem",
     "RunListResponse",
     "RunOutputDeliveriesResponse",
+    "RunPriority",
     "RunResponse",
     "SavedQueryListResponse",
+    "SavedQueryParameter",
     "SavedQueryResponse",
     "SchedulePreviewResponse",
     "ScheduleStateInfo",
@@ -489,6 +498,8 @@ __all__ = [
     "TaskAssignmentListResponse",
     "TaskListResponse",
     "TaskResponse",
+    "TaskResultCounts",
+    "TaskStatistics",
     "TaskThread",
     "TaskThreadListResponse",
     "ToolDeleteResponse",
@@ -504,6 +515,7 @@ __all__ = [
     "WebSearchProviderTestResponse",
     "WebSearchProviderType",
     "WebSearchResult",
+    "db_query_input",
     "tool_call_input",
     "web_fetch_input",
 ]

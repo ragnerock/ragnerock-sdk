@@ -19,6 +19,17 @@ _FUNCTION_NAME_DELIMITER = "__"
 """Separator between a tool's slug and a function name (``crm__get_customer``)."""
 
 
+class RunPriority(StrEnum):
+    """How soon an agent's runs are worked on, beside other runs.
+
+    A run takes the highest priority among its agents.
+    """
+
+    NORMAL = "normal"
+    HIGH = "high"
+    """Served first: for short, deadline-bound work such as a flash report."""
+
+
 class ChangeRequestStatus(StrEnum):
     """Lifecycle of an agent change request."""
 
@@ -203,6 +214,7 @@ class AgentResponse(_ApiModel):
     schedules_enabled: bool = True
     pending_change_request_count: int = 0
     shadow_of_id: UUID | None = None
+    priority: RunPriority = RunPriority.NORMAL
 
 
 class AgentListResponse(_ApiModel):
@@ -719,6 +731,49 @@ def web_fetch_input(
     )
 
 
+def db_query_input(
+    name: str,
+    query: str,
+    *,
+    params: dict[str, Any] | None = None,
+    json_schema: dict[str, Any] | None = None,
+    description: str | None = None,
+    position: int = 0,
+) -> dict[str, Any]:
+    """Declare a value input the platform fills by running a saved query.
+
+    The query runs once per run, before any task sees the input. The value is
+    ``{"columns": [...], "rows": [...], "row_count": n}``, each row an object
+    keyed by column. A parameter's value may be a template over the run's
+    values, such as ``{"ticker": "{{ inputs.filing.ticker }}"}``; it is bound
+    as a typed literal, never spliced into the SQL.
+
+    Args:
+        name (str): The input name.
+        query (str): The saved query's name, in the agent's project.
+        params (dict[str, Any] | None): A value for each of the query's
+            parameters.
+        json_schema (dict[str, Any] | None): A schema the value must satisfy.
+        description (str | None): Optional description.
+        position (int): Display order.
+
+    Returns:
+        dict[str, Any]: An input spec for :meth:`_AgentsSection.create` or
+        :meth:`_AgentsSection.set_inputs`.
+    """
+    spec: dict[str, Any] = {
+        "name": name,
+        "type": "value",
+        "position": position,
+        "source": {"kind": "db_query", "query": query, "params": params or {}},
+    }
+    if json_schema is not None:
+        spec["json_schema"] = json_schema
+    if description is not None:
+        spec["description"] = description
+    return spec
+
+
 # -- sections -----------------------------------------------------------------
 
 
@@ -996,6 +1051,7 @@ class _AgentsSection(_Section):
         is_draft: bool = False,
         inputs: Sequence[dict[str, Any] | BaseModel] | None = None,
         schedule: AgentSchedule | dict[str, Any] | None = None,
+        priority: RunPriority | str | None = None,
     ) -> AgentResponse:
         """Create an agent with no nodes.
 
@@ -1012,13 +1068,15 @@ class _AgentsSection(_Section):
             is_draft (bool): Create the agent as a draft visible only to
                 its creator.
             inputs (Sequence[dict[str, Any] | BaseModel] | None): The
-                agent's inputs (see :func:`tool_call_input` and
-                :func:`web_fetch_input`). ``None`` creates a single file
+                agent's inputs (see :func:`tool_call_input`,
+                :func:`web_fetch_input` and :func:`db_query_input`). ``None`` creates a single file
                 input named ``input``; ``[]`` creates an agent with no
                 inputs.
             schedule (AgentSchedule | dict[str, Any] | None): A recurring
                 run schedule. Saving one authorizes unattended runs under your
                 identity, and needs execute access on the agent.
+            priority (RunPriority | str | None): How soon its runs are worked
+                on; ``None`` leaves the server's default, normal.
 
         Returns:
             AgentResponse: The newly created agent response.
@@ -1032,6 +1090,7 @@ class _AgentsSection(_Section):
             is_draft=is_draft,
             inputs=None if inputs is None else list(inputs),
             schedule=schedule,
+            priority=priority,
         )
         response = self._parent._request("POST", "/api/agents/", json_body=body)
         return AgentResponse.model_validate(response.json())
@@ -1044,6 +1103,7 @@ class _AgentsSection(_Section):
         description: str | None = None,
         is_active: bool | None = None,
         auto_run_on_upload: bool | None = None,
+        priority: RunPriority | str | None = None,
     ) -> AgentResponse:
         """Patch an agent's writable fields.
 
@@ -1056,6 +1116,7 @@ class _AgentsSection(_Section):
             description (str | None): New description.
             is_active (bool | None): New enabled flag.
             auto_run_on_upload (bool | None): New auto-run flag.
+            priority (RunPriority | str | None): New run priority.
 
         Returns:
             AgentResponse: The updated agent response.
@@ -1065,6 +1126,7 @@ class _AgentsSection(_Section):
             description=description,
             is_active=is_active,
             auto_run_on_upload=auto_run_on_upload,
+            priority=priority,
         )
         response = self._parent._request(
             "PUT", f"/api/agents/{agent_id}", json_body=body
