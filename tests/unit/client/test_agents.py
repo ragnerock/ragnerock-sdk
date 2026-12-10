@@ -11,6 +11,8 @@ from ragnerock.client import RagnerockClient
 from ragnerock.client.agents import (
     ChangeRequestStatus,
     DraftSharedTasks,
+    RunPriority,
+    db_query_input,
     tool_call_input,
     web_fetch_input,
 )
@@ -302,6 +304,23 @@ class TestAgentCrud:
         agent = client.agents.update(AGENT_ID, is_active=False)
         assert last_json(httpx_mock) == {"is_active": False}
         assert agent.is_active is False
+
+    def test_priority_is_sent_and_read(
+        self, httpx_mock: Any, client: RagnerockClient
+    ) -> None:
+        httpx_mock.add_response(
+            method="POST", url=url("/api/agents/"), json=_agent(priority="high")
+        )
+        agent = client.agents.create(
+            project_id=UUID(PROJECT_ID), name="flash", priority=RunPriority.HIGH
+        )
+        assert last_json(httpx_mock)["priority"] == "high"
+        assert agent.priority is RunPriority.HIGH
+
+        httpx_mock.add_response(method="PUT", url=url(AG), json=_agent())
+        agent = client.agents.update(AGENT_ID, priority="normal")
+        assert last_json(httpx_mock) == {"priority": "normal"}
+        assert agent.priority is RunPriority.NORMAL
 
     def test_delete(self, httpx_mock: Any, client: RagnerockClient) -> None:
         httpx_mock.add_response(method="DELETE", url=url(AG), status_code=204)
@@ -1059,3 +1078,31 @@ class TestDraftChanges:
         assert draft.id == DRAFT_ID
         assert draft.is_draft is True
         assert draft.shadow_of_id == AGENT_ID
+
+
+def test_db_query_input_declares_a_value_input() -> None:
+    spec = db_query_input(
+        "prior",
+        "prior_guidance",
+        params={"ticker": "{{ inputs.filing.ticker }}"},
+        json_schema={"type": "object"},
+        description="Last quarter's guidance",
+        position=2,
+    )
+
+    assert spec == {
+        "name": "prior",
+        "type": "value",
+        "position": 2,
+        "source": {
+            "kind": "db_query",
+            "query": "prior_guidance",
+            "params": {"ticker": "{{ inputs.filing.ticker }}"},
+        },
+        "json_schema": {"type": "object"},
+        "description": "Last quarter's guidance",
+    }
+
+
+def test_db_query_input_defaults_to_no_params() -> None:
+    assert db_query_input("rows", "all_rows")["source"]["params"] == {}

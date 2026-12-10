@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
@@ -26,11 +27,37 @@ class QueryResultResponse(_ApiModel):
     provenance: Any = None
 
 
+class QueryParameterType(StrEnum):
+    """The type of value a saved query's parameter takes."""
+
+    STRING = "string"
+    INTEGER = "integer"
+    NUMBER = "number"
+    BOOLEAN = "boolean"
+
+
+class SavedQueryParameter(_ApiModel):
+    """One named parameter of a saved query.
+
+    The SQL names it as ``:name``, and a value is bound as a typed literal.
+
+    Attributes:
+        name (str): The name after the colon: lowercase letters, digits and
+            underscores, starting with a letter, at most 64 characters.
+        type (QueryParameterType): The type of value it takes.
+        description (str | None): What it means, for whoever fills it in.
+    """
+
+    name: str
+    type: QueryParameterType
+    description: str | None = None
+
+
 class SavedQueryResponse(_ApiModel):
     """Response payload representing a saved query.
 
-    List responses carry a compact item shape (no ``project_id`` or SQL);
-    fetch the query by id for the full record.
+    List responses carry a compact item shape (no ``project_id``, SQL or
+    parameters); fetch the query by id for the full record.
     """
 
     id: UUID
@@ -42,6 +69,7 @@ class SavedQueryResponse(_ApiModel):
     created_by_id: UUID | None = None
     created_at: UtcDatetime = None
     updated_at: UtcDatetime = None
+    parameters: list[SavedQueryParameter] = []
 
 
 class SavedQueryListResponse(_ApiModel):
@@ -119,6 +147,7 @@ class _QueriesSection(_Section):
         name: str,
         query_sql: str,
         description: str | None = None,
+        parameters: list[SavedQueryParameter] | None = None,
     ) -> SavedQueryResponse:
         """Save a query in a project.
 
@@ -129,11 +158,18 @@ class _QueriesSection(_Section):
             name (str): Name for the query.
             query_sql (str): The SQL to save.
             description (str | None): Optional description.
+            parameters (list[SavedQueryParameter] | None): The ``:name``
+                parameters the SQL takes: exactly the ones it uses.
 
         Returns:
             SavedQueryResponse: The saved query.
         """
-        body = _body(name=name, query_sql=query_sql, description=description)
+        body = _body(
+            name=name,
+            query_sql=query_sql,
+            description=description,
+            parameters=parameters,
+        )
         response = self._parent._request(
             "POST",
             f"/api/query/projects/{project_id}/saved-queries",
@@ -192,6 +228,7 @@ class _QueriesSection(_Section):
         name: str | None = None,
         query_sql: str | None = None,
         description: str | None = None,
+        parameters: list[SavedQueryParameter] | None = None,
     ) -> SavedQueryResponse:
         """Patch a saved query; omitted fields are left unchanged.
 
@@ -202,11 +239,18 @@ class _QueriesSection(_Section):
             name (str | None): New name.
             query_sql (str | None): New SQL.
             description (str | None): New description.
+            parameters (list[SavedQueryParameter] | None): Replacement
+                parameters; ``[]`` removes them all.
 
         Returns:
             SavedQueryResponse: The updated saved query.
         """
-        body = _body(name=name, query_sql=query_sql, description=description)
+        body = _body(
+            name=name,
+            query_sql=query_sql,
+            description=description,
+            parameters=parameters,
+        )
         response = self._parent._request(
             "PUT", f"/api/query/saved-queries/{query_id}", json_body=body
         )

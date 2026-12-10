@@ -99,12 +99,13 @@ The session builds an agent's node graph; `client.agents` manages the rest:
 | Method | Purpose |
 | --- | --- |
 | `set_schedule`, `clear_schedule`, `resume_schedule`, `schedule_preview` | Recurring runs from a crontab ({class}`~ragnerock.resources.agent.AgentSchedule`). |
-| `set_inputs`, `test_fetch` | Named inputs — files, or data pulled from a tool call or a web fetch (build them with `tool_call_input` / `web_fetch_input`). |
+| `set_inputs`, `test_fetch` | Named inputs — files, or data pulled from a tool call, a web fetch or a saved query (build them with `tool_call_input` / `web_fetch_input` / `db_query_input`). |
 | `set_outputs` | Outputs: where results are delivered (notifications, email, artifacts, change requests). |
 | `run_now` | Run an agent whose inputs are all fetched, or that has none. |
 | `test_condition` | Evaluate a node's condition against sample upstream output. |
 | `change_requests` | Review, approve, reject, or backfill the change requests an agent's change-request outputs open. |
 | `draft_changes`, `keep_draft_changes`, `refresh_draft_changes` | Inspect a draft of an agent, and keep or refresh the shared tasks it changes. |
+| `create`, `update` with `priority=` | Mark an agent's runs high priority, so they're worked on before normal runs ({class}`~ragnerock.client.agents.RunPriority`). |
 
 ```python
 client.agents.set_schedule(my_agent.id, cron="0 6 * * 1-5", timezone="America/New_York")
@@ -126,13 +127,45 @@ df = client.output_artifacts.to_dataframe(page.artifacts[0].id)   # needs pandas
 
 | Method | Purpose |
 | --- | --- |
+| `list` | List a project's runs, by status, agent, or the `client_key` and `group_id` a request named. |
 | `create` | Start runs: fan out agents over documents (`agent_ids=`, `document_ids=`), or bind inputs explicitly (`agent_id=`, `runs=`). |
 | `create_from_manifest` | Batch runs from a JSONL file of run inputs. |
 | `run_all_ingest` | Run an agent over everything its ingest input has pulled. |
 | `cancel`, `retry`, `rerun` | Stop a run, retry a failed one, or run a succeeded one again as a new run. |
+| `rerun_from_node` | Run a finished run again from one node onward, reusing the results before it. |
 | `output_deliveries`, `retry_output_deliveries` | See whether a run's outputs were delivered, and retry the ones that failed. |
 
-`create`, `rerun`, and `agents.run_now` return the new `run_ids`, with matching `provenance_ids` that record what each run pinned when it was created.
+`create`, `rerun`, `rerun_from_node`, and `agents.run_now` return the new `run_ids`, with matching `provenance_ids` that record what each run pinned when it was created.
+
+To find the run a request started (or one an `agent_run` output started), list by its key:
+
+```python
+page = client.runs.list(project_id, group_id=group_id, client_key="0000320193-26-000101:v1")
+```
+
+### Review queues
+
+`client.reviews` works through what a task's checks, rules, judges and spot checks send for review:
+
+| Method | Purpose |
+| --- | --- |
+| `queues` | Each queue with what it received and how it was decided, including spot-check miss rates. |
+| `pending` | How many items wait, by task, schema and queue. |
+| `items` | One queue's items, due soonest first, with their values (at most 200 per page). |
+| `due` | Items across every queue, due soonest first, then high priority first; filter by agent, run key or start time. |
+| `decide` | Accept, edit, reject or waive an item. A waiver needs a note. |
+| `save_values` | Save a correction and leave the item waiting. |
+
+```python
+from datetime import UTC, datetime, timedelta
+
+from ragnerock.client import ReviewDecision
+
+due = client.reviews.due(project_id, started_after=datetime.now(UTC) - timedelta(hours=2))
+for item in due.items:
+    print(item.priority, item.due_at, item.reason, item.values)
+client.reviews.decide(due.items[0].id, ReviewDecision.WAIVE, note="Rounding in the release")
+```
 
 ## Endpoints
 
@@ -178,7 +211,9 @@ The session covers the common paths; the client adds:
 - `client.documents`: richer listing filters (`statuses`, `filters`, sorting), documents by folder (`list_by_document_folder`), per-document metadata (`get_metadata`, `delete_metadata_key`), and what the last ingest changed (`get_ingest_change`).
 - `client.document_folders`: create, rename, and delete [document folders](documents.md#document-folders).
 - `client.annotations`: edit history (`list_revisions`, `restore`) and schema-wide listings (`list_hydrated_by_schema`, `list_documents_with_schema_annotations`).
-- `client.queries`: [saved queries](queries.md#saved-queries).
+- `client.queries`: [saved queries](queries.md#saved-queries), with typed `parameters` that a `db_query` input fills.
+- `client.pages`: an HTML page's `source_map` (where each block of its text came from on the page), and a PDF page's `preview` (its image and word boxes).
+- `client.tasks.statistics`: a task's current results, counted by their latest review decision.
 
 ## Provider configuration
 

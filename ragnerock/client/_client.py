@@ -34,6 +34,7 @@ from ragnerock.client.output_artifacts import _OutputArtifactsSection
 from ragnerock.client.pages import _PagesSection
 from ragnerock.client.projects import _ProjectsSection
 from ragnerock.client.queries import _QueriesSection
+from ragnerock.client.reviews import _ReviewsSection
 from ragnerock.client.runs import _RunsSection
 from ragnerock.client.search import _SearchSection
 from ragnerock.client.skills import _SkillsSection
@@ -426,6 +427,11 @@ class RagnerockClient:
     def queries(self) -> _QueriesSection:
         """Endpoints for annotation SQL queries and saved queries."""
         return _QueriesSection(self)
+
+    @property
+    def reviews(self) -> _ReviewsSection:
+        """Endpoints for review queues: items waiting for a person, and decisions."""
+        return _ReviewsSection(self)
 
     # -- skills, tools, and conversations ---------------------------------------
 

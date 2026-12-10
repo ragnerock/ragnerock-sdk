@@ -1,5 +1,19 @@
 # Migration guides
 
+## What's new in 3.1
+
+Version 3.1 adds no breaking changes. It covers the platform's review queues, run lookup by key, and HTML source maps.
+
+- `client.runs.list` filters by `client_key`, `group_id` and `agent_ids`, so you can find the run a request (or an `agent_run` output) started. The project id may now be passed positionally.
+- `client.runs.rerun_from_node(run_id, from_node_id)` runs a finished run again from one node onward.
+- `client.reviews`: `queues`, `pending`, `items`, `due`, `decide` (accept, edit, reject or waive) and `save_values`.
+- `client.pages.source_map(page_id)` and `client.pages.preview(page_id)`.
+- `client.tasks.statistics(task_id)`.
+- `priority=` on `client.agents.create` and `update` ({class}`~ragnerock.client.agents.RunPriority`).
+- Typed `parameters` on saved queries, and `db_query_input()` for a value input filled by a saved query.
+
+**Deprecated.** `force_refresh` and `force_refresh_node_ids` on `client.runs.create` never had an effect, and the server now refuses a true value. The SDK raises for one, and warns when you pass a false one. They will be removed in 4.0. Use `rerun_from_node` to compute part of a run again.
+
 ## Migrating to 3.0
 
 Ragnerock renamed its vocabulary across the product, the REST API, and GitOps, so that the API uses the same words as the app. Version 3.0 of the SDK follows. It is a clean break: the old names are gone, with no deprecated aliases in Python or the CLI.

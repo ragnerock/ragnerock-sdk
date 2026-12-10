@@ -43,6 +43,37 @@ class TaskListResponse(_ApiModel):
     limit: int
 
 
+class TaskResultCounts(_ApiModel):
+    """A task's current results, by their latest review decision.
+
+    Each result is counted once, by how its latest review went, so the counts
+    add up to ``total``.
+
+    Attributes:
+        not_sent (int): Results never sent to review.
+        waived (int): Results accepted although a check or rule failed.
+        reviewed (int): Results a reviewer decided: accepted, edited,
+            rejected or waived.
+        total (int): Every result the task holds now.
+    """
+
+    not_sent: int
+    pending: int
+    accepted: int
+    edited: int
+    rejected: int
+    waived: int
+    reviewed: int
+    total: int
+
+
+class TaskStatistics(_ApiModel):
+    """What a task has produced, and how review of it went."""
+
+    task_id: UUID
+    results: TaskResultCounts
+
+
 class _TasksSection(_Section):
     """Task CRUD endpoints."""
 
@@ -276,6 +307,25 @@ class _TasksSection(_Section):
         )
         response = self._parent._request("PUT", f"/api/tasks/{task_id}", json_body=body)
         return TaskResponse.model_validate(response.json())
+
+    def statistics(self, task_id: UUID) -> TaskStatistics:
+        """Count a task's current results by their latest review decision.
+
+        Calls ``GET /api/tasks/{task_id}/statistics``. Its own results and its
+        endpoint copies' are counted: never sent to review, pending,
+        accepted, edited, rejected or waived.
+
+        Args:
+            task_id (UUID): The task.
+
+        Returns:
+            TaskStatistics: The counts.
+
+        Raises:
+            NotFoundError: If no task has that id.
+        """
+        response = self._parent._request("GET", f"/api/tasks/{task_id}/statistics")
+        return TaskStatistics.model_validate(response.json())
 
     def delete(self, task_id: UUID) -> None:
         """Delete a task.

@@ -50,6 +50,14 @@ ALLOWED: dict[tuple[str, str], str] = {
         "group_id",
     ): "the client-side batch key, not a folder",
     (
+        "param:_RunsSection.list",
+        "group_id",
+    ): "the client-side batch key, not a folder",
+    (
+        "param:_ReviewsSection.due",
+        "group_id",
+    ): "the client-side batch key, not a folder",
+    (
         "field:RunOutputDeliveriesResponse",
         "groups",
     ): "one group of deliveries per output",
