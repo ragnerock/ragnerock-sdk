@@ -173,7 +173,13 @@ from ragnerock.client.output_artifacts import (
     OutputArtifactList,
 )
 from ragnerock.client.pages import (
+    HtmlSourceMap,
+    HtmlSourceSpan,
     PageListResponse,
+    PagePreviewImage,
+    PagePreviewResponse,
+    PagePreviewUnavailableReason,
+    PagePreviewWord,
     PageResponse,
 )
 from ragnerock.client.projects import (
@@ -379,6 +385,8 @@ __all__ = [
     "FilterOperator",
     "GitOpsApplyResponse",
     "GitOpsApplyResult",
+    "HtmlSourceMap",
+    "HtmlSourceSpan",
     "ImageSummaryConfigChangeResponse",
     "ImageSummaryConfigDetail",
     "ImageSummaryConfigResponse",
@@ -430,6 +438,10 @@ __all__ = [
     "OutputDeliveryInfo",
     "OutputDeliveryRetryResponse",
     "PageListResponse",
+    "PagePreviewImage",
+    "PagePreviewResponse",
+    "PagePreviewUnavailableReason",
+    "PagePreviewWord",
     "PageResponse",
     "PendingReviewCounts",
     "ProjectListResponse",
