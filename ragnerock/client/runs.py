@@ -38,6 +38,10 @@ class RunResponse(_ApiModel):
             processing run. Listings only.
         run_batch_id (UUID | None): The folder run this run belongs to, if
             any. Listings only.
+        rerun_of_run_id (UUID | None): The run this one reran from a node, read
+            from ``provenance``. Fetched runs only.
+        newest_rerun_id (UUID | None): The newest rerun descending from this
+            run, read from ``provenance``. Fetched runs only.
     """
 
     id: UUID
@@ -61,6 +65,41 @@ class RunResponse(_ApiModel):
     start_time: UtcDatetime = None
     end_time: UtcDatetime = None
     archived_at: UtcDatetime = None
+
+    @property
+    def rerun_of_run_id(self) -> UUID | None:
+        """The run this one reran from a node; ``None`` when it isn't a rerun.
+
+        Returns:
+            UUID | None: That run's id.
+        """
+        return self._provenance_id_field("rerun_of_run_id")
+
+    @property
+    def newest_rerun_id(self) -> UUID | None:
+        """The newest rerun descending from this run; ``None`` if none.
+
+        A rerun from a node moves the results it reuses onto itself, so a run's
+        results are read from its newest rerun: this run's newest rerun, then
+        that one's, and so on.
+
+        Returns:
+            UUID | None: That rerun's id.
+        """
+        return self._provenance_id_field("newest_rerun_id")
+
+    def _provenance_id_field(self, name: str) -> UUID | None:
+        """A run id the provenance carries, or ``None``.
+
+        Args:
+            name (str): The field.
+
+        Returns:
+            UUID | None: The id; ``None`` when absent or null, as on a run
+                fetched from a server before 3.2.
+        """
+        value = (self.provenance or {}).get(name)
+        return UUID(value) if value else None
 
 
 class RunBatchListItem(_ApiModel):
@@ -344,6 +383,26 @@ class _RunsSection(_Section):
         """
         response = self._parent._request("GET", f"/api/runs/{run_id}")
         return RunResponse.model_validate(response.json())
+
+    def newest_rerun(self, run_id: UUID) -> RunResponse:
+        """Fetch the newest rerun descending from a run, or the run itself.
+
+        A rerun from a node (:meth:`rerun_from_node`, or the app's
+        **Rerun from this task**) moves the results it reuses onto itself, so
+        read a run's results from the run this returns.
+
+        Args:
+            run_id (UUID): UUID of the run.
+
+        Returns:
+            RunResponse: Its newest rerun; the run itself if nobody reran it.
+
+        Raises:
+            NotFoundError: If no run has that id.
+        """
+        run = self.get(run_id)
+        newest = run.newest_rerun_id
+        return run if newest is None else self.get(newest)
 
     def create(
         self,

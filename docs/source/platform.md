@@ -133,6 +133,7 @@ df = client.output_artifacts.to_dataframe(page.artifacts[0].id)   # needs pandas
 | `run_all_ingest` | Run an agent over everything its ingest input has pulled. |
 | `cancel`, `retry`, `rerun` | Stop a run, retry a failed one, or run a succeeded one again as a new run. |
 | `rerun_from_node` | Run a finished run again from one node onward, reusing the results before it. |
+| `newest_rerun` | The newest rerun descending from a run, which holds the results it reused; the run itself if nobody reran it. |
 | `output_deliveries`, `retry_output_deliveries` | See whether a run's outputs were delivered, and retry the ones that failed. |
 
 `create`, `rerun`, `rerun_from_node`, and `agents.run_now` return the new `run_ids`, with matching `provenance_ids` that record what each run pinned when it was created.
@@ -142,6 +143,14 @@ To find the run a request started (or one an `agent_run` output started), list b
 ```python
 page = client.runs.list(project_id, group_id=group_id, client_key="0000320193-26-000101:v1")
 ```
+
+A rerun from a node moves the results it reuses onto itself, whether it was started with `rerun_from_node` or from the app. To read a run's results after someone may have rerun it, read them from its newest rerun:
+
+```python
+current = client.runs.newest_rerun(run_id)
+```
+
+A fetched run also carries `rerun_of_run_id` and `newest_rerun_id`.
 
 ### Review queues
 
