@@ -617,6 +617,76 @@ def test_list_drops_unset_status_filter(
     assert "status_filter" not in last_params(httpx_mock)
 
 
+class TestRerunLineage:
+    RERUN_ID = uuid.UUID("00000000-0000-4000-8000-000000000803")
+
+    def test_a_fetched_run_names_its_lineage(
+        self, client: RagnerockClient, httpx_mock: Any
+    ) -> None:
+        original = uuid.UUID("00000000-0000-4000-8000-000000000804")
+        httpx_mock.add_response(
+            method="GET",
+            url=url(f"/api/runs/{RUN_ID}"),
+            json=_run(
+                provenance={
+                    "id": str(PROVENANCE_ID),
+                    "trigger": "manual",
+                    "status": 2,
+                    "pins": [],
+                    "rerun_of_run_id": str(original),
+                    "newest_rerun_id": str(self.RERUN_ID),
+                }
+            ),
+        )
+
+        run = client.runs.get(RUN_ID)
+
+        assert run.rerun_of_run_id == original
+        assert run.newest_rerun_id == self.RERUN_ID
+
+    def test_a_server_without_lineage_reads_as_none(
+        self, client: RagnerockClient, httpx_mock: Any
+    ) -> None:
+        httpx_mock.add_response(
+            method="GET", url=url(f"/api/runs/{RUN_ID}"), json=_run()
+        )
+
+        run = client.runs.get(RUN_ID)
+
+        assert (run.rerun_of_run_id, run.newest_rerun_id) == (None, None)
+
+    def test_newest_rerun_follows_to_the_rerun(
+        self, client: RagnerockClient, httpx_mock: Any
+    ) -> None:
+        lineage = {"id": str(PROVENANCE_ID), "trigger": "manual", "status": 2}
+        httpx_mock.add_response(
+            method="GET",
+            url=url(f"/api/runs/{RUN_ID}"),
+            json=_run(provenance={**lineage, "newest_rerun_id": str(self.RERUN_ID)}),
+        )
+        httpx_mock.add_response(
+            method="GET",
+            url=url(f"/api/runs/{self.RERUN_ID}"),
+            json=_run(
+                id=str(self.RERUN_ID),
+                provenance={**lineage, "rerun_of_run_id": str(RUN_ID)},
+            ),
+        )
+
+        newest = client.runs.newest_rerun(RUN_ID)
+
+        assert newest.id == self.RERUN_ID
+
+    def test_newest_rerun_of_a_run_nobody_reran_is_the_run(
+        self, client: RagnerockClient, httpx_mock: Any
+    ) -> None:
+        httpx_mock.add_response(
+            method="GET", url=url(f"/api/runs/{RUN_ID}"), json=_run()
+        )
+
+        assert client.runs.newest_rerun(RUN_ID).id == RUN_ID
+
+
 class TestRerunFromNode:
     def test_posts_the_node_and_parses_the_new_run(
         self, client: RagnerockClient, httpx_mock: Any

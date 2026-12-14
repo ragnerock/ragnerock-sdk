@@ -1,5 +1,12 @@
 # Migration guides
 
+## What's new in 3.2
+
+Version 3.2 adds no breaking changes. It follows a run's reruns.
+
+- A run fetched with `client.runs.get` says the run it reran (`rerun_of_run_id`) and the newest rerun descending from it (`newest_rerun_id`). Both are `None` on a server without them.
+- `client.runs.newest_rerun(run_id)` fetches that newest rerun, or the run itself if nobody reran it. A rerun from a node moves the results it reuses onto itself, so read a run's results from the run this returns.
+
 ## What's new in 3.1
 
 Version 3.1 adds no breaking changes. It covers the platform's review queues, run lookup by key, and HTML source maps.
